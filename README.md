@@ -6,7 +6,7 @@ Um participante identificado seleciona um evento e confirma seus dados. A API re
 
 ## 1. Prepare o computador
 
-Este roteiro usa o **Prompt de Comando do Windows (CMD)**. Instale o Git e o Node.js 22.13 ou superior, com npm. Instale o Docker Desktop, abra-o e aguarde o status **Engine running**.
+Este roteiro usa o **Prompt de Comando do Windows (CMD)**. A aplicação usa **PostgreSQL no Supabase**. Para rodá-la, instale o Git e o Node.js 22.13 ou superior, com npm, e peça ao grupo acesso ao banco do projeto. O Docker Desktop é necessário apenas para o roteiro local da suíte automatizada.
 
 - [Git para Windows](https://git-scm.com/install/windows)
 - [Node.js](https://nodejs.org/pt-br/download)
@@ -18,7 +18,6 @@ Abra um CMD novo e confira as ferramentas:
 git --version
 node -v
 npm -v
-docker compose version
 ```
 
 ## 2. Clone o repositório e instale as dependências
@@ -33,11 +32,11 @@ npm ci
 
 Se o GitHub pedir login, use uma conta com acesso ao repositório. Execute os próximos comandos na raiz do clone, onde estão `package.json` e `compose.yaml`.
 
-## 3. Configure o ambiente local
+## 3. Configure a conexão com o Supabase
 
-O roteiro padrão usa PostgreSQL no Docker. Ele inclui os bancos `particypa` (aplicação) e `particypa_test` (testes).
-
-Em um clone novo, copie o modelo e gere uma chave para as sessões:
+1. No painel do projeto no Supabase, abra **Connect → Session pooler** e copie a URI PostgreSQL. Preencha o campo de senha com a **senha do banco de dados**. Se o grupo já forneceu a conexão completa, use esse valor.
+2. Confira se `supabase-ca.crt` está na raiz, ao lado de `package.json`. Se estiver usando outro projeto Supabase com outro certificado, obtenha o certificado em **Database Settings** e use o arquivo correspondente à conexão.
+3. Em um clone novo, rode os comandos abaixo para criar e editar o `.env`. Se já existir um `.env`, pule o comando `copy` e edite o arquivo que você já tem.
 
 ```cmd
 copy .env.example .env
@@ -45,29 +44,43 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 notepad .env
 ```
 
-No Bloco de Notas, substitua o valor de `JWT_SECRET` pela chave gerada no terminal. Mantenha os endereços de banco do modelo para seguir o roteiro local. Salve com **Ctrl+S**. O `.env` fica na máquina de quem está rodando o projeto.
+4. No Bloco de Notas, cole a chave gerada no valor de `JWT_SECRET` e preencha `DATABASE_URL` com a URI do Supabase. A conexão validada pelo grupo usa `sslmode=verify-full` e `sslrootcert=./supabase-ca.crt`. O formato abaixo é ilustrativo:
 
-Se você já tem um `.env`, revise-o antes de executar o comando de cópia. No PowerShell, a cópia equivalente é `Copy-Item .env.example .env`. No Git Bash, no macOS ou no Linux, use `cp .env.example .env` e abra o arquivo em um editor de texto.
+```dotenv
+DATABASE_URL=postgresql://postgres.REF_DO_PROJETO:SENHA_CODIFICADA@HOST_DO_SESSION_POOLER:5432/postgres?sslmode=verify-full&sslrootcert=./supabase-ca.crt
+```
 
-## 4. Inicie o banco e rode o Particypa
+Se a senha tiver caracteres especiais na URI, use a forma codificada. Se a URI já tiver parâmetros após `?`, separe os parâmetros novos com `&`. Deixe `TEST_DATABASE_URL` com o valor local do modelo para o passo 6. Salve com **Ctrl+S**. Mantenha a conexão e o `JWT_SECRET` no `.env` da sua máquina.
 
-Execute um comando por vez:
+No PowerShell, o comando para copiar o modelo é `Copy-Item .env.example .env`. No Git Bash, macOS ou Linux, use `cp .env.example .env` e abra o arquivo em um editor de texto.
+
+Referência: [Conexão PostgreSQL com TLS no Supabase](https://supabase.com/docs/guides/database/psql).
+
+## 4. Rode o Particypa com o banco na nuvem
+
+O banco de demonstração do grupo já foi inicializado. Para preparar **outro banco de demonstração**, execute `npm run db:init -- --demo` uma vez com a `DATABASE_URL` correspondente. O comando cria as tabelas e carrega eventos e contas fictícias.
+
+Para usar o banco já preparado, execute na raiz do clone:
 
 ```cmd
-docker compose up -d --wait postgres
-npm run db:init -- --demo
 npm run build
 npm start
 ```
 
 | Comando | Como saber que funcionou |
 |---|---|
-| `docker compose up -d --wait postgres` | O serviço `postgres` aparece como **Healthy**. Na primeira execução, o Docker pode baixar a imagem. |
-| `npm run db:init -- --demo` | Aparece **Banco inicializado com dados fictícios.** O script cria as tabelas e carrega contas e eventos de teste. |
 | `npm run build` | Aparece **built in …** e é criada a pasta `frontend/dist/`. |
 | `npm start` | Aparece **Particypa disponível em http://127.0.0.1:3000** com as opções padrão. |
 
-Deixe o terminal do `npm start` aberto e acesse [http://127.0.0.1:3000](http://127.0.0.1:3000). A página inicial deve mostrar **Entre no Particypa**.
+Deixe o terminal do `npm start` aberto e acesse [http://127.0.0.1:3000](http://127.0.0.1:3000). A página inicial deve mostrar **Entre no Particypa**. Esse endereço abre a aplicação que roda no seu computador. A aplicação acessa o banco na nuvem pela `DATABASE_URL`.
+
+Se quiser conferir qual servidor a aplicação vai usar, execute este comando na raiz. Ele mostra só o nome do servidor:
+
+```cmd
+node --env-file=.env -e "try { console.log(new URL(process.env.DATABASE_URL).hostname) } catch { console.log('DATABASE_URL ausente ou invalida') }"
+```
+
+Para o **Session pooler** do Supabase, o nome termina em `.pooler.supabase.com`. Se aparecer `127.0.0.1` ou `localhost`, revise o valor de `DATABASE_URL` e reinicie o servidor.
 
 ## 5. Teste o fluxo no navegador
 
@@ -86,33 +99,31 @@ As inscrições ficam salvas. Se Maria já tiver se inscrito na oficina, use Jo�
 
 ## 6. Rode os testes automatizados
 
-Com o PostgreSQL ligado, abra outro CMD na **raiz do mesmo clone** e execute:
+O roteiro da suíte usa um PostgreSQL local separado para manter os dados de teste fora do banco do grupo. Mantenha `TEST_DATABASE_URL` apontando para o banco `particypa_test` do `.env.example`. A `DATABASE_URL` da aplicação continua apontando para o Supabase.
+
+Abra o Docker Desktop, aguarde **Engine running** e, em outro CMD na raiz do clone, execute:
 
 ```cmd
+docker compose up -d --wait postgres
 npm test
 ```
 
-O resultado esperado é **10 testes aprovados e 0 falhas**. A suíte inicia sua própria instância da API e usa um esquema temporário no banco de `TEST_DATABASE_URL`. O servidor que você abriu no passo 4 pode ficar rodando.
+Depois de **Healthy**, o resultado esperado é **10 testes aprovados e 0 falhas**. A suíte inicia sua própria instância da API e cria um esquema temporário no banco de testes. O servidor aberto no passo 4 pode ficar rodando.
 
 Os cenários de concorrência incluem 20 participantes disputando 5 vagas, com 5 inscrições aceitas e 15 recusadas por lotação, e 10 pedidos simultâneos da mesma conta, com 1 inscrição aceita e 9 recusadas por duplicidade.
-
-## Supabase (opcional)
-
-Quem já tem acesso a um PostgreSQL no Supabase pode usar a conexão do banco, com TLS, no campo `DATABASE_URL` do próprio `.env`. O projeto inclui `supabase-ca.crt`. Se a configuração TLS usar esse arquivo como CA, mantenha-o na raiz do clone e use `sslrootcert=./supabase-ca.crt` na URL de conexão. Para inicializar contas e eventos fictícios, use um banco de demonstração.
-
-Para rodar `npm test`, mantenha `TEST_DATABASE_URL` apontando para um banco de testes separado. É possível usar o PostgreSQL local do Docker para os testes e o Supabase para a aplicação ao mesmo tempo.
 
 ## Problemas comuns
 
 | Sintoma | O que conferir |
 |---|---|
-| O Docker não consegue iniciar o PostgreSQL. | Abra o Docker Desktop e aguarde **Engine running**. Se o erro mencionar a porta 5432 em uso, libere-a ou ajuste a porta local no `compose.yaml` e nas URLs do `.env` que apontam para esse banco. |
+| O Docker não consegue iniciar o banco de testes. | Abra o Docker Desktop e aguarde **Engine running**. Se o erro mencionar a porta 5432 em uso, libere-a ou ajuste a porta local no `compose.yaml` e na `TEST_DATABASE_URL`. |
 | O servidor pede um `JWT_SECRET` válido. | Confira se existe um arquivo chamado `.env` na raiz e se você substituiu o valor de exemplo pela chave gerada. |
 | O servidor pede o build da interface. | Rode `npm run build` e tente `npm start` novamente. |
 | O navegador não abre a página. | Confira o endereço exibido pelo `npm start` e mantenha esse terminal aberto. |
+| A aplicação não conecta ao Supabase. | Confira a URI do **Session pooler**, a senha do banco, o caminho do certificado em `sslrootcert` e se você iniciou o Node na raiz do clone. |
 | A suíte pede `TEST_DATABASE_URL` ou não conecta. | Abra o `.env`, confira a URL do banco de testes e verifique se o PostgreSQL indicado nela está rodando. |
 
-Para encerrar, pressione **Ctrl+C** no terminal do servidor. Se estiver usando o banco local, rode `docker compose down` na raiz para parar o PostgreSQL e preservar os dados.
+Para encerrar, pressione **Ctrl+C** no terminal do servidor. Se iniciou o PostgreSQL para os testes, rode `docker compose down` na raiz para parar o contêiner e preservar os dados locais.
 
 ## Onde está cada parte
 
